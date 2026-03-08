@@ -1,8 +1,10 @@
 # llm-compare
 
-A Node.js CLI tool that sends the same prompt to multiple LLM models running locally via [Ollama](https://ollama.com) and compares their responses side by side — including speed, token counts, and throughput.
+A Node.js CLI tool that sends the same prompt to multiple LLM models and compares their responses side by side — including speed, token counts, throughput, and cost. Supports local models via [Ollama](https://ollama.com) and cloud APIs (OpenAI, Anthropic, Google Gemini).
 
 ## Prerequisites
+
+### Local models (Ollama)
 
 1. **Install Ollama** from [ollama.com](https://ollama.com)
 2. **Start Ollama**:
@@ -25,6 +27,20 @@ A Node.js CLI tool that sends the same prompt to multiple LLM models running loc
    ```bash
    ollama list
    ```
+
+### Cloud models (optional)
+
+1. Copy the environment template:
+   ```bash
+   cp .env.example .env
+   ```
+2. Add your API keys to `.env`:
+   ```
+   OPENAI_API_KEY=sk-...
+   ANTHROPIC_API_KEY=sk-ant-...
+   GOOGLE_API_KEY=AIza...
+   ```
+   You only need keys for the providers you plan to use.
 
 ## Installation
 
@@ -65,10 +81,26 @@ File contents are extracted and appended to your prompt. Files over 8,000 charac
 
 ### Override models
 
-Use `--models` to specify any Ollama models at runtime, without changing the code:
+Use `--models` to specify models at runtime. Model IDs use a provider prefix — no prefix defaults to Ollama.
 
+**Specific Ollama models:**
 ```bash
 node index.js "explain recursion" --models mistral:latest,llama3.2:latest,phi4-mini:latest
+```
+
+**Specific cloud model:**
+```bash
+node index.js "explain recursion" --models openai:gpt-4o
+```
+
+**Multiple models from the same provider:**
+```bash
+node index.js "explain recursion" --models openai:gpt-4o,openai:gpt-4o-mini,openai:o3-mini
+```
+
+**Mix local and cloud models:**
+```bash
+node index.js "explain recursion" --models mistral:latest,openai:gpt-4o,anthropic:claude-sonnet-4-6,google:gemini-2.0-flash
 ```
 
 ### Run sequentially
@@ -85,13 +117,24 @@ node index.js "explain recursion" --sequential
 node index.js "explain recursion" --output results.md
 ```
 
+## Model ID Format
+
+| Provider | Prefix | Example IDs |
+|----------|--------|-------------|
+| Ollama (local) | _(none)_ | `mistral:latest`, `gemma3:latest`, `deepseek-r1:latest` |
+| OpenAI | `openai:` | `openai:gpt-4o`, `openai:gpt-4o-mini`, `openai:o3-mini` |
+| Anthropic | `anthropic:` | `anthropic:claude-sonnet-4-6`, `anthropic:claude-haiku-3-5`, `anthropic:claude-opus-4-6` |
+| Google Gemini | `google:` | `google:gemini-2.0-flash`, `google:gemini-1.5-pro`, `google:gemini-2.5-pro` |
+
+No prefix defaults to Ollama for backward compatibility.
+
 ## CLI Options
 
 | Option | Description |
 |--------|-------------|
 | `"prompt"` | The prompt to send to all models (required) |
 | `--file <path>` | Attach a file for context (.txt .md .pdf .docx .csv or code files) |
-| `--models <a,b,c>` | Comma-separated Ollama model IDs to override defaults |
+| `--models <a,b,c>` | Comma-separated model IDs to override defaults |
 | `--sequential` | Run models one at a time instead of in parallel |
 | `--output <file.md>` | Save results to a markdown file |
 
@@ -110,25 +153,30 @@ const DEFAULT_MODELS = [
   { id: "deepseek-r1:latest",  label: "DeepSeek R1" },
   { id: "qwen3:latest",        label: "Qwen 3"      },
   { id: "phi4-mini:latest",    label: "Phi-4 Mini"  },
+  // Cloud models (uncomment and set API keys in .env):
+  // { id: "openai:gpt-4o",                label: "GPT-4o"        },
+  // { id: "anthropic:claude-sonnet-4-6",   label: "Claude Sonnet" },
+  // { id: "google:gemini-2.0-flash",       label: "Gemini Flash"  },
 ];
 ```
 
-- **`id`** — must match the exact Ollama model ID (run `ollama list` to see installed models)
+- **`id`** — model ID with optional provider prefix (`openai:`, `anthropic:`, `google:`)
 - **`label`** — the display name shown in terminal output and comparison tables
 
 ### Adding a model
 
-1. Pull it from Ollama:
+1. For local models, pull from Ollama first:
    ```bash
    ollama pull llama3.2:latest
    ```
 2. **Option A** — use `--models` at runtime (no code changes):
    ```bash
-   node index.js "hello" --models mistral:latest,llama3.2:latest
+   node index.js "hello" --models mistral:latest,llama3.2:latest,openai:gpt-4o
    ```
 3. **Option B** — add it to `DEFAULT_MODELS` in `index.js`:
    ```javascript
    { id: "llama3.2:latest", label: "Llama 3.2" },
+   { id: "openai:gpt-4o", label: "GPT-4o" },
    ```
 
 ### Removing a model
@@ -137,13 +185,13 @@ Delete or comment out the corresponding line in the `DEFAULT_MODELS` array in `i
 
 ### Timeout
 
-The per-model timeout is configured in **`ollama.js`** at the top of the file:
+- **Ollama** timeout: configured in **`ollama.js`** — `600_000` ms (10 minutes)
+- **Cloud providers** timeout: configured in each provider file under `providers/` — `300_000` ms (5 minutes)
 
-```javascript
-const TIMEOUT_MS = 600_000; // 10 minutes
-```
+## Cost Tracking
 
-Adjust this value if larger models need more time, or reduce it for faster failures.
+- **Ollama models** — always `$0.00 (local)`
+- **Cloud models** — estimated cost based on token usage and published per-model pricing. Pricing data is in `pricing.js`.
 
 ## Output
 
@@ -161,21 +209,13 @@ Each model's result is displayed with stats first, then the response:
 After all models finish, a comparison table and ranked summary are shown:
 
 ```
-┌─────────────┬───────┬────────┬─────────┬─────────┬───────┐
-│ Model       │ Time  │ In Tok │ Out Tok │ Tok/sec │ Cost  │
-├─────────────┼───────┼────────┼─────────┼─────────┼───────┤
-│ 🥇 Model A   │ 2.8s  │ 24     │ 278     │ 52      │ $0.00 │
-│ 🥈 Model B   │ 3.2s  │ 24     │ 312     │ 45      │ $0.00 │
-│ 🥉 Model C   │ 5.1s  │ 24     │ 287     │ 38      │ $0.00 │
-└─────────────┴───────┴────────┴─────────┴─────────┴───────┘
-
-📊 Rankings by Category:
-
-  🏆 Fastest response:    Model A (2.8s)
-  ⚡ Highest throughput:   Model A (52 tok/s)
-  💾 Fastest model load:   Model B (0.6s)
-  📝 Most verbose:         Model B (312 tokens)
-  🎯 Most concise:         Model C (278 tokens)
+┌─────────────┬───────┬────────┬─────────┬─────────┬─────────┐
+│ Model       │ Time  │ In Tok │ Out Tok │ Tok/sec │ Cost    │
+├─────────────┼───────┼────────┼─────────┼─────────┼─────────┤
+│ 🥇 Model A   │ 2.8s  │ 24     │ 278     │ 52      │ $0.0021 │
+│ 🥈 Model B   │ 3.2s  │ 24     │ 312     │ 45      │ $0.00   │
+│ 🥉 Model C   │ 5.1s  │ 24     │ 287     │ 38      │ $0.0015 │
+└─────────────┴───────┴────────┴─────────┴─────────┴─────────┘
 ```
 
 Models are ranked by total response time. The top 3 receive medal icons.
@@ -196,18 +236,30 @@ Unsupported file types will show an error with the list of supported extensions.
 
 ```
 llm-compare/
-├── index.js          # Entry point, CLI arg parsing, default model config
+├── index.js          # Entry point, CLI arg parsing, provider routing
+├── config.js         # API key loading from .env
+├── pricing.js        # Per-model pricing tables and cost calculation
 ├── ollama.js         # Ollama API calls, timeout config
 ├── fileReader.js     # File input handling
 ├── display.js        # Terminal output formatting + markdown export
+├── providers/
+│   ├── base.js       # Base provider class
+│   ├── ollama.js     # Ollama provider (wraps ./ollama.js)
+│   ├── openai.js     # OpenAI Chat Completions API
+│   ├── anthropic.js  # Anthropic Messages API
+│   └── google.js     # Google Gemini generateContent API
+├── .env.example      # API key template
 ├── package.json
 └── README.md
 ```
 
 | File | What to edit |
 |------|-------------|
-| `index.js` | Default models (`DEFAULT_MODELS` array), CLI flags |
-| `ollama.js` | Timeout (`TIMEOUT_MS`), Ollama API URL |
+| `index.js` | Default models (`DEFAULT_MODELS` array), CLI flags, provider routing |
+| `config.js` | API key environment variable names |
+| `pricing.js` | Per-model pricing rates |
+| `ollama.js` | Ollama timeout (`TIMEOUT_MS`), API URL |
+| `providers/*.js` | Cloud API endpoints, timeout, request format |
 | `fileReader.js` | Supported file types, truncation limit |
 | `display.js` | Output formatting, comparison table, ranking categories |
 
@@ -217,12 +269,16 @@ llm-compare/
 |-------|----------|
 | "Ollama not running" | Start Ollama with `ollama serve` |
 | "Model not installed" | Run `ollama pull <model>` |
-| "Model timed out" | Use `--sequential` mode, try fewer models, or increase `TIMEOUT_MS` in `ollama.js` |
+| "Model timed out" | Use `--sequential` mode, try fewer models, or increase `TIMEOUT_MS` |
+| "Missing API key for openai" | Add `OPENAI_API_KEY` to your `.env` file (see `.env.example`) |
+| "Missing API key for anthropic" | Add `ANTHROPIC_API_KEY` to your `.env` file |
+| "Missing API key for google" | Add `GOOGLE_API_KEY` to your `.env` file |
 | "Unsupported file type" | Check supported extensions above |
 
 ## Notes
 
 - Any model available in Ollama can be used — just pull it and either pass it via `--models` or add it to the defaults in `index.js`.
 - Models with `<think>` tags (like DeepSeek R1) are handled automatically — thinking content is stripped from the response and thinking time is shown in the stats.
-- All models run locally via Ollama — cost is always `$0.00`.
+- Local models via Ollama are always free. Cloud model costs are estimated from published pricing.
 - Use `--sequential` mode on machines with limited RAM/GPU, as running multiple models in parallel can cause timeouts.
+- All cloud API calls use Node.js built-in `fetch` — no provider SDKs required.

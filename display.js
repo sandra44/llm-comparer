@@ -79,7 +79,7 @@ export function printComparisonTable(results) {
       r.inputTokens,
       r.outputTokens,
       r.tokensPerSec,
-      "$0.00",
+      r.cost || "$0.00",
     ]);
   });
 
