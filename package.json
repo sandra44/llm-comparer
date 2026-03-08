@@ -1,0 +1,20 @@
+{
+  "name": "llm-compare",
+  "version": "1.0.0",
+  "description": "CLI tool to compare LLM responses from multiple Ollama models",
+  "type": "module",
+  "main": "index.js",
+  "bin": {
+    "llm-compare": "./index.js"
+  },
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "chalk": "^5.3.0",
+    "cli-table3": "^0.6.5",
+    "csv-parse": "^5.5.6",
+    "mammoth": "^1.8.0",
+    "pdf-parse": "^1.1.1"
+  }
+}
